@@ -137,41 +137,32 @@ Be supportive and constructive. Focus on actionable advice.`;
       );
     }
 
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-
-    let result;
+    let data: unknown;
     try {
-      const jsonMatch = content.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        result = JSON.parse(jsonMatch[0]);
-      } else {
-        throw new Error("No JSON found in response");
-      }
-    } catch (parseError) {
-      console.error("Parse error:", parseError);
-      // Calculate a simple score based on inputs
-      const avgStressAnxiety = (input.stressLevel + input.anxietyLevel) / 2;
-      const sleepFactor = input.sleepHours >= 7 ? 1 : input.sleepHours / 7;
-      const moodFactor = input.moodRating / 10;
-      const score = Math.round((1 - avgStressAnxiety / 10) * 40 + sleepFactor * 30 + moodFactor * 30);
-      
-      result = {
-        status: score >= 70 ? "Good" : score >= 50 ? "Moderate Concern" : "High Concern",
-        score,
-        insights: [
-          input.sleepHours < 7 ? "Your sleep duration is below the recommended 7-9 hours" : "Your sleep duration is within healthy range",
-          input.stressLevel > 6 ? "Your stress levels are elevated" : "Your stress levels are manageable",
-          input.anxietyLevel > 6 ? "Consider anxiety management techniques" : "Your anxiety levels appear controlled"
-        ],
-        recommendations: [
-          "Practice deep breathing exercises for 5-10 minutes daily",
-          "Maintain a consistent sleep schedule",
-          "Engage in regular physical activity",
-          "Connect with friends and family regularly",
-          "Consider mindfulness or meditation practices"
-        ]
-      };
+      data = await response.json();
+    } catch {
+      return new Response(JSON.stringify({ error: "AI service returned an invalid response" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const content = (data as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
+    let result: unknown;
+    try {
+      if (typeof content !== "string") throw new Error("Missing AI content");
+      result = JSON.parse(content);
+    } catch {
+      return new Response(JSON.stringify({ error: "AI service returned invalid assessment JSON" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const assessment = result as Record<string, unknown>;
+    const validList = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string" && item.trim().length > 0);
+    if (!["Good", "Moderate Concern", "High Concern"].includes(String(assessment?.status)) ||
+        typeof assessment?.score !== "number" || !Number.isFinite(assessment.score) || assessment.score < 0 || assessment.score > 100 ||
+        !validList(assessment?.insights) || !validList(assessment?.recommendations)) {
+      return new Response(JSON.stringify({ error: "AI service returned an invalid assessment" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     return new Response(JSON.stringify(result), {

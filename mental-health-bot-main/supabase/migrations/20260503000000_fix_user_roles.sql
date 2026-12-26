@@ -1,13 +1,19 @@
 -- Fix user_roles table: Add unique constraint on user_id alone
 -- This allows each user to have only one role
 
--- First, remove any duplicate roles (keep only one per user - the highest priority)
-DELETE FROM public.user_roles
-WHERE id NOT IN (
-  SELECT MIN(id)
+-- Keep one role per account while preserving the highest privilege already
+-- granted by the approval workflow. UUIDs cannot be ordered with MIN().
+WITH ranked_roles AS (
+  SELECT id, row_number() OVER (
+    PARTITION BY user_id
+    ORDER BY CASE role WHEN 'admin'::app_role THEN 1 WHEN 'doctor'::app_role THEN 2 ELSE 3 END,
+             created_at ASC, id::text ASC
+  ) AS role_rank
   FROM public.user_roles
-  GROUP BY user_id
-);
+)
+DELETE FROM public.user_roles AS roles
+USING ranked_roles
+WHERE roles.id = ranked_roles.id AND ranked_roles.role_rank > 1;
 
 -- Drop the composite unique constraint if it exists
 ALTER TABLE public.user_roles DROP CONSTRAINT IF EXISTS user_roles_user_id_role_key;
@@ -15,19 +21,17 @@ ALTER TABLE public.user_roles DROP CONSTRAINT IF EXISTS user_roles_user_id_role_
 -- Add new unique constraint on user_id only
 ALTER TABLE public.user_roles ADD CONSTRAINT user_roles_user_id_key UNIQUE (user_id);
 
--- Grant permission for authenticated users to manage user_roles 
--- This is needed for the RLS policies to work properly
-GRANT UPDATE ON public.user_roles TO authenticated;
-GRANT INSERT ON public.user_roles TO authenticated;
-GRANT DELETE ON public.user_roles TO authenticated;
+-- Role changes must only happen through the admin-only security-definer RPC
+-- or the doctor approval trigger. Never grant arbitrary role writes to users.
+REVOKE INSERT, UPDATE, DELETE ON public.user_roles FROM anon, authenticated;
 
 -- Drop existing restrictive policies and replace with permissive ones for authenticated users
 DROP POLICY IF EXISTS "Users can view their own roles" ON public.user_roles;
 DROP POLICY IF EXISTS "Admins can manage all roles" ON public.user_roles;
 
--- New permissive policy: authenticated users can view any role (needed for admin dashboard)
+-- Users can inspect their own role; admins can inspect all roles.
 CREATE POLICY "Authenticated users can view roles" ON public.user_roles
-  FOR SELECT TO authenticated USING (true);
+  FOR SELECT TO authenticated USING (user_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
 
 -- New policy: admin can do all operations
 CREATE POLICY "Admin can manage all roles" ON public.user_roles

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -22,11 +23,31 @@ import EmailNotifications from '@/components/admin/EmailNotifications';
 import DoctorApprovals from '@/components/admin/DoctorApprovals';
 import UserManagement from '@/components/admin/UserManagement';
 import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
 
 export default function AdminDashboard() {
   const { user, profile, signOut } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [counts, setCounts] = useState({ users: '—', doctors: '—', appointments: '—' });
+
+  useEffect(() => {
+    let active = true;
+    const loadCounts = async () => {
+      const [users, doctors, appointments] = await Promise.all([
+        supabase.from('profiles').select('id', { count: 'exact', head: true }),
+        supabase.from('doctor_profiles').select('id', { count: 'exact', head: true }).eq('approval_status', 'approved'),
+        supabase.from('appointments').select('id', { count: 'exact', head: true }),
+      ]);
+      if (active) setCounts({
+        users: users.error ? 'Unavailable' : String(users.count ?? 0),
+        doctors: doctors.error ? 'Unavailable' : String(doctors.count ?? 0),
+        appointments: appointments.error ? 'Unavailable' : String(appointments.count ?? 0),
+      });
+    };
+    void loadCounts();
+    return () => { active = false; };
+  }, []);
 
   const handleLogout = async () => {
     await signOut();
@@ -37,17 +58,17 @@ export default function AdminDashboard() {
   const avatarUrl = profile?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.email}`;
 
   const stats = [
-    { label: 'Total Users', value: '156', icon: Users, color: 'text-primary', bg: 'from-primary/10 to-primary/5' },
-    { label: 'Active Doctors', value: '12', icon: UserCog, color: 'text-blue-600', bg: 'from-blue-500/10 to-blue-500/5' },
-    { label: 'AI Predictions', value: '1,234', icon: Activity, color: 'text-green-600', bg: 'from-green-500/10 to-green-500/5' },
-    { label: 'Appointments', value: '89', icon: TrendingUp, color: 'text-amber-600', bg: 'from-amber-500/10 to-amber-500/5' },
+    { label: 'Total Users', value: counts.users, icon: Users, color: 'text-primary', bg: 'from-primary/10 to-primary/5' },
+    { label: 'Active Doctors', value: counts.doctors, icon: UserCog, color: 'text-blue-600', bg: 'from-blue-500/10 to-blue-500/5' },
+    { label: 'AI Predictions', value: 'Not tracked', icon: Activity, color: 'text-green-600', bg: 'from-green-500/10 to-green-500/5' },
+    { label: 'Appointments', value: counts.appointments, icon: TrendingUp, color: 'text-amber-600', bg: 'from-amber-500/10 to-amber-500/5' },
   ];
 
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-md border-b border-border">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="container mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-y-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl gradient-primary flex items-center justify-center">
               <Stethoscope className="w-6 h-6 text-white" />
@@ -148,19 +169,19 @@ export default function AdminDashboard() {
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">AI Predictions Today</span>
-                      <span className="font-semibold text-foreground">48</span>
+                      <span className="font-semibold text-foreground">Not tracked</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Mental Health Checks</span>
-                      <span className="font-semibold text-foreground">23</span>
+                      <span className="font-semibold text-foreground">Not tracked</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Chatbot Conversations</span>
-                      <span className="font-semibold text-foreground">67</span>
+                      <span className="font-semibold text-foreground">Not tracked</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Video Consultations</span>
-                      <span className="font-semibold text-foreground">12</span>
+                      <span className="font-semibold text-foreground">Not tracked</span>
                     </div>
                   </div>
                 </CardContent>
@@ -177,19 +198,19 @@ export default function AdminDashboard() {
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">New Users (This Week)</span>
-                      <span className="font-semibold text-green-600">+24</span>
+                      <span className="font-semibold text-muted-foreground">Not tracked</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">User Retention</span>
-                      <span className="font-semibold text-foreground">87%</span>
+                      <span className="font-semibold text-muted-foreground">Not tracked</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Avg. Session Duration</span>
-                      <span className="font-semibold text-foreground">12m 34s</span>
+                      <span className="font-semibold text-muted-foreground">Not tracked</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">AI Accuracy Rate</span>
-                      <span className="font-semibold text-foreground">94.2%</span>
+                      <span className="font-semibold text-muted-foreground">Not tracked</span>
                     </div>
                   </div>
                 </CardContent>

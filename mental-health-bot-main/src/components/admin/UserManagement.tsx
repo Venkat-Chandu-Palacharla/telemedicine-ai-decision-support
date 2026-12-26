@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -53,7 +53,11 @@ export default function UserManagement() {
 
   const { toast } = useToast();
 
-  const fetchUsers = useCallback(async () => {
+  useEffect(() => {
+    fetchUsers();
+  }, []);
+
+  const fetchUsers = async () => {
     setIsLoading(true);
     try {
       // Fetch profiles with their roles
@@ -81,7 +85,7 @@ export default function UserManagement() {
       });
 
       setUsers(usersWithRoles);
-    } catch (error: unknown) {
+    } catch (error: any) {
       console.error('Error fetching users:', error);
       toast({
         title: 'Error',
@@ -91,11 +95,7 @@ export default function UserManagement() {
     } finally {
       setIsLoading(false);
     }
-  }, [toast]);
-
-  useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
+  };
 
   const handleDeleteUser = async () => {
     if (!selectedUser) return;
@@ -116,11 +116,11 @@ export default function UserManagement() {
       setDeleteDialogOpen(false);
       setSelectedUser(null);
       await fetchUsers();
-    } catch (error: unknown) {
+    } catch (error: any) {
       console.error('Delete error:', error);
       toast({
         title: 'Delete Failed',
-        description: error instanceof Error ? error.message : 'Failed to delete user.',
+        description: error.message || 'Failed to delete user.',
         variant: 'destructive'
       });
     } finally {
@@ -144,7 +144,7 @@ const getRoleBadge = (role: string) => {
     }
   };
 
-const handleRoleChange = async (userId: string, newRole: string) => {
+const handleRoleChange = async (userId: string, newRole: 'patient' | 'doctor' | 'admin') => {
     try {
       // Use the RPC function to update role (bypasses RLS)
       const { error } = await supabase.rpc('admin_update_user_role', {
@@ -160,11 +160,11 @@ const handleRoleChange = async (userId: string, newRole: string) => {
       });
 
       await fetchUsers();
-    } catch (error: unknown) {
+    } catch (error: any) {
       console.error('Role update error:', error);
       toast({
         title: 'Error',
-        description: 'Failed to update role: ' + (error instanceof Error ? error.message : 'Unknown error'),
+        description: 'Failed to update role: ' + (error.message || 'Unknown error'),
         variant: 'destructive'
       });
     }

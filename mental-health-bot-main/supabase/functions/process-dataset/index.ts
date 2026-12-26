@@ -39,6 +39,19 @@ serve(async (req) => {
     const userId = claimsData.claims.sub;
     console.log('Dataset processing request from user:', userId);
 
+    const roleClient = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    );
+    const { data: roleRow, error: roleError } = await roleClient
+      .from('user_roles').select('role').eq('user_id', userId).maybeSingle();
+    if (roleError || roleRow?.role !== 'admin') {
+      return new Response(JSON.stringify({ error: 'Administrator access required' }), {
+        status: roleError ? 500 : 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const { datasetId, action } = await req.json();
 
     // Validate datasetId is a valid UUID

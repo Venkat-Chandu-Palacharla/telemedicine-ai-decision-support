@@ -771,11 +771,11 @@ export type Database = {
         ]
       }
     }
-Functions: {
+    Functions: {
       admin_delete_user: { Args: { target_user_id: string }; Returns: boolean }
       admin_update_user_role: {
-        Args: { target_user_id: string; new_role: string }
-        Returns: boolean
+        Args: { target_user_id: string; new_role: Database["public"]["Enums"]["app_role"] }
+        Returns: undefined
       }
       get_user_role: {
         Args: { _user_id: string }

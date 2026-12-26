@@ -13,16 +13,10 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    // Authentication: This function should only be called by Supabase Cron or with a valid cron secret
-    const cronSecret = req.headers.get('X-Cron-Secret');
+    // Only a privately configured secret authenticates scheduled invocations.
+    const cronSecret = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? req.headers.get('X-Cron-Secret');
     const expectedCronSecret = Deno.env.get('CRON_SECRET');
-    const supabaseCron = req.headers.get('X-Supabase-Cron');
-
-    // Allow if called by Supabase Cron system OR with valid cron secret
-    const isAuthorizedCron = supabaseCron === 'true';
-    const hasValidSecret = expectedCronSecret && cronSecret === expectedCronSecret;
-
-    if (!isAuthorizedCron && !hasValidSecret) {
+    if (!expectedCronSecret || !cronSecret || cronSecret !== expectedCronSecret) {
       console.warn('Unauthorized attempt to call check-appointment-reminders');
       return new Response(
         JSON.stringify({ error: 'Unauthorized. This endpoint is for scheduled tasks only.' }),
@@ -30,8 +24,15 @@ const handler = async (req: Request): Promise<Response> => {
       );
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    if (req.method !== 'POST') {
+      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+        status: 405, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !supabaseKey) throw new Error('Supabase service configuration is missing');
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     const supabase = createClient(supabaseUrl, supabaseKey);
 
@@ -210,10 +211,10 @@ const handler = async (req: Request): Promise<Response> => {
       JSON.stringify({ success: true, count: results.length, results }),
       { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
     );
-  } catch (error: unknown) {
+  } catch (error: any) {
     console.error("Error in check-appointment-reminders function:", error);
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+      JSON.stringify({ error: error.message }),
       { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
     );
   }

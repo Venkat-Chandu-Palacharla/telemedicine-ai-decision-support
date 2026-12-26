@@ -11,6 +11,12 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      status: 405, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
   try {
     // Validate authentication
     const authHeader = req.headers.get('Authorization');
@@ -39,17 +45,28 @@ serve(async (req) => {
     const userId = claimsData.claims.sub;
     console.log('AI prediction request from user:', userId);
 
-    const { diseaseType, parameters } = await req.json();
+    let requestBody: unknown;
+    try { requestBody = await req.json(); } catch {
+      return new Response(JSON.stringify({ error: "Request body must be valid JSON" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (!requestBody || typeof requestBody !== "object" || Array.isArray(requestBody)) {
+      return new Response(JSON.stringify({ error: "Invalid request body" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const { diseaseType, parameters } = requestBody as Record<string, unknown>;
 
     // Validate required fields
-    if (!diseaseType || typeof diseaseType !== 'string' || diseaseType.length > 100) {
+    if (typeof diseaseType !== 'string' || !diseaseType.trim() || diseaseType.length > 100) {
       return new Response(
         JSON.stringify({ error: 'Invalid disease type' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    if (!parameters || typeof parameters !== 'object') {
+    if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
       return new Response(
         JSON.stringify({ error: 'Invalid parameters' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -57,7 +74,7 @@ serve(async (req) => {
     }
 
     // Validate health parameters with realistic ranges
-    const { age, bmi, bloodPressureSystolic, bloodPressureDiastolic, bloodGlucose } = parameters;
+    const { age, bmi, bloodPressureSystolic, bloodPressureDiastolic, bloodGlucose } = parameters as Record<string, unknown>;
 
     if (typeof age !== 'number' || age < 0 || age > 150) {
       return new Response(
@@ -104,7 +121,7 @@ serve(async (req) => {
       );
     }
 
-    const prompt = `You are a medical AI assistant. Based on the following health parameters, provide a risk assessment for ${diseaseType}.
+    const prompt = `You are a medical AI assistant. Based on the following health parameters, provide a risk assessment for ${JSON.stringify(diseaseType)}.
 
 Health Parameters:
 - Age: ${parameters.age} years
@@ -156,40 +173,44 @@ Be realistic but not alarmist. Consider normal ranges for each parameter.`;
       );
     }
 
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content;
-
-    // Parse the JSON response from the AI
-    let result;
+    let data: unknown;
     try {
-      // Extract JSON from the response (in case there's extra text)
-      const jsonMatch = content.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        result = JSON.parse(jsonMatch[0]);
-      } else {
-        throw new Error("No JSON found in response");
-      }
-    } catch (parseError) {
-      console.error("Parse error:", parseError);
-      // Fallback response
-      result = {
-        diseaseType,
-        riskPercentage: 25,
-        riskLevel: "Low",
-        confidence: 75,
-        factors: [
-          { name: "Age", impact: "neutral" },
-          { name: "BMI", impact: parameters.bmi > 25 ? "negative" : "positive" },
-          { name: "Blood Pressure", impact: parameters.bloodPressureSystolic > 140 ? "negative" : "positive" },
-          { name: "Blood Glucose", impact: parameters.bloodGlucose > 126 ? "negative" : "positive" }
-        ],
-        recommendations: [
-          "Maintain a healthy diet with plenty of fruits and vegetables",
-          "Exercise regularly for at least 30 minutes daily",
-          "Monitor your health parameters regularly",
-          "Consult with a healthcare professional for personalized advice"
-        ]
-      };
+      data = await response.json();
+    } catch {
+      return new Response(JSON.stringify({ error: "AI service returned an invalid response" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const content = (data as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
+    if (typeof content !== "string") {
+      return new Response(JSON.stringify({ error: "AI service returned an invalid prediction" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    let result: unknown;
+    try {
+      result = JSON.parse(content);
+    } catch {
+      return new Response(JSON.stringify({ error: "AI service returned invalid prediction JSON" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const prediction = result as Record<string, unknown>;
+    const validFactors = Array.isArray(prediction?.factors) && prediction.factors.every((factor) =>
+      !!factor && typeof factor === "object" && typeof (factor as Record<string, unknown>).name === "string" &&
+      ["positive", "negative", "neutral"].includes(String((factor as Record<string, unknown>).impact))
+    );
+    const validRecommendations = Array.isArray(prediction?.recommendations) && prediction.recommendations.length > 0 &&
+      prediction.recommendations.every((item) => typeof item === "string" && item.trim().length > 0);
+    if (prediction?.diseaseType !== diseaseType ||
+        typeof prediction.riskPercentage !== "number" || !Number.isFinite(prediction.riskPercentage) || prediction.riskPercentage < 0 || prediction.riskPercentage > 100 ||
+        !["Low", "Moderate", "High"].includes(String(prediction.riskLevel)) ||
+        typeof prediction.confidence !== "number" || !Number.isFinite(prediction.confidence) || prediction.confidence < 0 || prediction.confidence > 100 ||
+        !validFactors || !validRecommendations) {
+      return new Response(JSON.stringify({ error: "AI service returned an invalid prediction" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     return new Response(JSON.stringify(result), {

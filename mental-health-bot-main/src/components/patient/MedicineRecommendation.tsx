@@ -11,7 +11,7 @@ import {
   CheckCircle2,
   Info,
   Clock,
-DollarSign,
+  DollarSign,
   ChevronRight,
   Stethoscope,
   Activity,

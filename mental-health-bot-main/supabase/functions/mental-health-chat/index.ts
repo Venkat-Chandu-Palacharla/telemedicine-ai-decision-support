@@ -142,6 +142,12 @@ Remember: You're here to support and listen, not to diagnose or treat.`;
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content;
 
+    if (typeof content !== 'string' || !content.trim()) {
+      return new Response(JSON.stringify({ error: 'AI service returned an invalid response' }), {
+        status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     return new Response(JSON.stringify({ response: content }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
