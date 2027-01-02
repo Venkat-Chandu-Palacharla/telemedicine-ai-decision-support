@@ -308,6 +308,8 @@ Heart Disease → XGBoost → SHAP
 ## Getting Started
 
 ### 1. Frontend (React/Vite)
+Before running locally, copy `mental-health-bot-main/.env.example` to `mental-health-bot-main/.env` and set your Supabase project URL and publishable key. Never use the `service_role` key in the frontend; `.env` is ignored by Git.
+
 ```bash
 cd mental-health-bot-main
 npm install

@@ -99,6 +99,7 @@ Desktop.ini
 # ---------- Misc / Temp ----------
 *.local
 *.log.*
+mental-health-bot-main/supabase/.temp/
 tmp/
 temp/
 .cache/
